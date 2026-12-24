@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Isle Media",
+  "version": "1.3",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_title": "Isle Media", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
+  "description": "Shows and controls Spotify and YouTube playback in the Isle notch app.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmN7sOp7XkjeQ7niCrcRuwZn4G6sRkR3NB8J3KayFe2QkoAu2f9gD3i5HT8rjA8wJ8Oh+6jWg3MgJApOY7+JASvI4xLqTCp+cVTnKS5Jg2IQmBDjBiWzeiAD6DrP1SGZi7kfB2/7XoJvEU2IGDeaG9XIxOxTpkAvTzD083ktXa2VuCH/ypv6NuMIrmrDd1AlqvLfwOpjNFwkU8TOGrqTB5MkjSv9jked6Fm5XitrGobwnQTUEhb3eixJorhdP5tHPDMjGoNQGd/Ujt9oKuMttHjplEsyBUJ+UT+NfxZOBs+oKsjp85zOd6foMlSkCo05zmZ8wEWIP0lDrlHTG00tVKwIDAQAB",
+  "permissions": ["nativeMessaging", "scripting", "tabs"],
+  "host_permissions": ["https://open.spotify.com/*", "https://music.youtube.com/*", "https://www.youtube.com/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://open.spotify.com/*", "https://music.youtube.com/*", "https://www.youtube.com/*"], "js": ["page.js"], "world": "MAIN", "run_at": "document_idle" },
+    { "matches": ["https://open.spotify.com/*", "https://music.youtube.com/*", "https://www.youtube.com/*"], "js": ["relay.js"], "run_at": "document_start" }
+  ]
+}
