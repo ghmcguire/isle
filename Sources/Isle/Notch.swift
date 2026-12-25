@@ -291,7 +291,9 @@ final class NotchController {
     private func scroll(_ e: NSEvent) -> Bool {
         guard let p = pointer, pointerInside else { return false }
         let home = Services.shared.home
-        if model.expanded, model.tab == .home, let id = home.hovered, let light = home.entities[id], light.dimmable {
+        if model.expanded, model.tab == .home, let id = LightProbe.light(at: e.locationInWindow, in: panel.contentView),
+           let light = home.entities[id], light.dimmable {
+            if e.phase == .began { NSLog("Isle swipe: dimming at y=%.0f", p.y) }
             dim(light, e)
             return true
         }

@@ -59,8 +59,6 @@ final class HomeAssistant {
     var editing = false
     /// Brightness or volume you're setting right now (0...1), shown until Home Assistant catches up.
     var held: [String: Double] = [:]
-    /// The light under the pointer, which scrolling dims.
-    @ObservationIgnored var hovered: String?
     @ObservationIgnored private var sent: [String: Date] = [:]
     @ObservationIgnored private var settling: [String: Task<Void, Never>] = [:]
 

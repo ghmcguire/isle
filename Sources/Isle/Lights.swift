@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 extension Entity {
     var dimmable: Bool { domain == "light" && modes.contains { $0 != "onoff" && $0 != "unknown" } }
@@ -60,16 +61,28 @@ struct LightTile: View {
     }
 }
 
-/// While the pointer is over this, scrolling dims that light.
+/// Marks a light's controls with an invisible AppKit view, so a scroll can ask what is under the
+/// pointer at that moment. (`onHover` doesn't fire in a panel that never becomes active.)
 struct Scrollable: ViewModifier {
     var id: String
-    func body(content: Content) -> some View {
-        content
-            .onHover { inside in
-                let ha = Services.shared.home
-                if inside { ha.hovered = id } else if ha.hovered == id { ha.hovered = nil }
-            }
-            .onDisappear { if Services.shared.home.hovered == id { Services.shared.home.hovered = nil } }
+    func body(content: Content) -> some View { content.background(LightArea(id: id)) }
+}
+
+private struct LightArea: NSViewRepresentable {
+    var id: String
+    func makeNSView(context: Context) -> LightProbe { LightProbe() }
+    func updateNSView(_ view: LightProbe, context: Context) { view.light = id }
+}
+
+final class LightProbe: NSView {
+    var light = ""
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// The light whose controls cover a point given in window coordinates.
+    static func light(at point: NSPoint, in view: NSView?) -> String? {
+        guard let view, !view.isHidden else { return nil }
+        if let p = view as? LightProbe { return p.bounds.contains(p.convert(point, from: nil)) ? p.light : nil }
+        return view.subviews.lazy.compactMap { light(at: point, in: $0) }.first
     }
 }
 
