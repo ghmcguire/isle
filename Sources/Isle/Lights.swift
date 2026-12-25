@@ -15,12 +15,11 @@ extension Entity {
 struct LightTile: View {
     var light: Entity
     var adjust: () -> Void
-    @State private var held: Double?
-    @State private var release: Task<Void, Never>?
+    private var ha: HomeAssistant { Services.shared.home }
 
     var body: some View {
-        let level = held ?? (light.on ? light.brightness ?? 1 : 0)
-        let lit = light.on || held != nil
+        let level = ha.level(light)
+        let lit = light.on || ha.held[light.id] != nil
         GeometryReader { g in
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -53,22 +52,24 @@ struct LightTile: View {
             .contentShape(Rectangle())
             .onTapGesture { Services.shared.home.tap(light) }
             .gesture(DragGesture(minimumDistance: 5)
-                .onChanged { drag(to: $0.location.x / g.size.width, final: false) }
-                .onEnded { drag(to: $0.location.x / g.size.width, final: true) })
+                .onChanged { ha.set(light.id, to: $0.location.x / g.size.width) })
         }
         .frame(height: 50)
+        .help("Click to toggle. Scroll or drag to dim.")
+        .modifier(Scrollable(id: light.id))
     }
+}
 
-    private func drag(to x: Double, final: Bool) {
-        let v = min(1, max(0.01, x))
-        held = v
-        Services.shared.home.adjust(light.id, ["brightness_pct": Int((v * 100).rounded())], final: final)
-        release?.cancel()
-        guard final else { return }
-        release = Task {   // hold the value until Home Assistant has caught up
-            try? await Task.sleep(for: .seconds(1.5))
-            if !Task.isCancelled { held = nil }
-        }
+/// While the pointer is over this, scrolling dims that light.
+struct Scrollable: ViewModifier {
+    var id: String
+    func body(content: Content) -> some View {
+        content
+            .onHover { inside in
+                let ha = Services.shared.home
+                if inside { ha.hovered = id } else if ha.hovered == id { ha.hovered = nil }
+            }
+            .onDisappear { if Services.shared.home.hovered == id { Services.shared.home.hovered = nil } }
     }
 }
 
@@ -187,10 +188,10 @@ struct LightPanel: View {
                     .frame(width: 132, height: 132)
                 }
                 VStack(spacing: 10) {
-                    BarSlider(icon: "sun.max.fill", value: light.on ? light.brightness ?? 1 : 0,
+                    BarSlider(icon: "sun.max.fill", value: ha.level(light),
                               colors: [.white.opacity(0.08), light.glow],
-                              label: { "\(Int(($0 * 100).rounded()))%" }) { v, final in
-                        ha.adjust(light.id, ["brightness_pct": max(1, Int((v * 100).rounded()))], final: final)
+                              label: { "\(Int(($0 * 100).rounded()))%" }) { v, _ in
+                        ha.set(light.id, to: v)
                     }
                     if light.hasTemperature {
                         let low = Double(light.minKelvin), span = Double(max(1, light.maxKelvin - light.minKelvin))
@@ -204,5 +205,7 @@ struct LightPanel: View {
             }
             .frame(maxHeight: .infinity)
         }
+        .contentShape(Rectangle())
+        .modifier(Scrollable(id: light.id))
     }
 }

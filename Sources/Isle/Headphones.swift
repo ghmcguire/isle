@@ -9,22 +9,42 @@ private func property(_ selector: AudioObjectPropertySelector, _ scope: AudioObj
 /// The Mac's output volume.
 @MainActor
 enum Volume {
-    static func change(by step: Float) {
-        var device = AudioObjectID(kAudioObjectUnknown)
+    private static var device: AudioObjectID {
+        var id = AudioObjectID(kAudioObjectUnknown)
         var size = UInt32(MemoryLayout<AudioObjectID>.size)
         var output = property(kAudioHardwarePropertyDefaultOutputDevice)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &output, 0, nil, &size, &device)
-        var address = property(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyScopeOutput)
-        var level: Float32 = 0
-        size = 4
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &level) == noErr else {
+        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &output, 0, nil, &size, &id)
+        return id
+    }
+    private static var address: AudioObjectPropertyAddress {
+        property(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyScopeOutput)
+    }
+
+    /// nil when the output (some HDMI and USB devices) has no volume to set.
+    static var level: Double? {
+        var address = address, value: Float32 = 0, size: UInt32 = 4
+        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr ? Double(value) : nil
+    }
+
+    static func set(_ value: Float) {
+        var address = address, v = max(0, min(1, value))
+        AudioObjectSetPropertyData(device, &address, 0, nil, 4, &v)
+    }
+
+    static func change(by step: Float) {
+        guard let now = level else {
             Services.shared.island.show(Gauge(kind: .level, icon: "speaker.slash.fill", title: "Fixed", value: 0))
             return
         }
-        level = max(0, min(1, level + step))
-        AudioObjectSetPropertyData(device, &address, 0, nil, 4, &level)
-        let icon = level == 0 ? "speaker.slash.fill" : level < 0.34 ? "speaker.wave.1.fill" : level < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
-        Services.shared.island.show(Gauge(kind: .level, icon: icon, title: "\(Int((level * 100).rounded()))%", value: Double(level)))
+        let new = max(0, min(1, now + Double(step)))
+        set(Float(new))
+        show(new, on: nil)
+    }
+
+    static func show(_ level: Double, on speaker: String?) {
+        let icon = speaker != nil ? "hifispeaker.fill" : level == 0 ? "speaker.slash.fill"
+            : level < 0.34 ? "speaker.wave.1.fill" : level < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
+        Services.shared.island.show(Gauge(kind: .level, icon: icon, title: "\(Int((level * 100).rounded()))%", value: level))
     }
 }
 

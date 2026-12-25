@@ -290,6 +290,11 @@ final class NotchController {
     /// open one over the header or the music page (the other pages scroll).
     private func scroll(_ e: NSEvent) -> Bool {
         guard let p = pointer, pointerInside else { return false }
+        let home = Services.shared.home
+        if model.expanded, model.tab == .home, let id = home.hovered, let light = home.entities[id], light.dimmable {
+            dim(light, e)
+            return true
+        }
         let ours = !model.expanded || model.tab == .music || p.y <= model.notch.height + 2
         if e.phase == .began { NSLog("Isle swipe: y=%.0f open=%d used=%d", p.y, model.expanded ? 1 : 0, ours ? 1 : 0) }
         guard ours else { return false }
@@ -325,9 +330,20 @@ final class NotchController {
                 forward ? media.next() : media.previous()
             }
         } else if up != 0 {
-            Volume.change(by: Float(e.hasPreciseScrollingDeltas ? up / 500 : (up > 0 ? 0.06 : -0.06)))
+            media.changeVolume(by: e.hasPreciseScrollingDeltas ? up / 500 : (up > 0 ? 0.06 : -0.06))
         }
         return true
+    }
+
+    /// Fingers (or wheel) up or right for brighter.
+    private func dim(_ light: Entity, _ e: NSEvent) {
+        guard e.momentumPhase == [] else { return }
+        let flip: CGFloat = e.isDirectionInvertedFromDevice ? 1 : -1
+        let right = e.scrollingDeltaX * flip, up = -e.scrollingDeltaY * flip
+        let d = abs(up) >= abs(right) ? up : right
+        let home = Services.shared.home, now = home.level(light)
+        guard d != 0, now > 0 || d > 0 else { return }   // scrolling down never turns a light on
+        home.set(light.id, to: now + (e.hasPreciseScrollingDeltas ? d / 400 : (d > 0 ? 0.07 : -0.07)))
     }
 
     private func hover(_ inside: Bool) {

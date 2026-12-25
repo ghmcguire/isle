@@ -16,6 +16,7 @@ struct Track {
     var artURL = ""
     var contentID = ""
     var tint = NSColor.white
+    var volume: Double?   // speakers only; this Mac's is read from Core Audio
 
     mutating func setArt(_ image: NSImage?) {
         art = image.map { Self.scaled($0, 160) }
@@ -82,6 +83,7 @@ final class Media {
         t.artist = a["media_artist"] as? String ?? ""
         t.contentID = a["media_content_id"] as? String ?? ""
         t.playing = state == "playing"
+        t.volume = (a["volume_level"] as? NSNumber)?.doubleValue
         t.duration = (a["media_duration"] as? NSNumber)?.doubleValue ?? 0
         t.position = (a["media_position"] as? NSNumber)?.doubleValue ?? 0
         t.stamp = (a["media_position_updated_at"] as? String).flatMap(Self.date) ?? .now
@@ -240,6 +242,25 @@ final class Media {
     func next() { isRemote ? call("media_next_track") : command("next") }
     func previous() { isRemote ? call("media_previous_track") : command("prev") }
 
+    // MARK: Volume, of whichever thing is playing: a speaker, or this Mac
+
+    var volume: Double {
+        guard isRemote, let v = current.volume else { return Volume.level ?? 0 }
+        return Services.shared.home.held[sourceID] ?? v
+    }
+
+    func setVolume(_ v: Double) {
+        if isRemote && current.volume != nil { Services.shared.home.set(sourceID, to: v) }
+        else { Volume.set(Float(v)) }
+    }
+
+    /// The swipe gesture. A speaker only takes it while it's actually playing.
+    func changeVolume(by step: Double) {
+        guard isRemote, current.playing, current.volume != nil else { return Volume.change(by: Float(step)) }
+        setVolume(volume + step)
+        Volume.show(volume, on: sourceName)
+    }
+
     func seek(_ t: Double) {
         if isRemote {
             call("media_seek", ["seek_position": t])
@@ -339,6 +360,7 @@ func timestamp(_ seconds: Double) -> String {
 struct MusicTab: View {
     private var media: Media { Services.shared.media }
     @State private var scrub: Double?   // fraction while dragging
+    @State private var dragged = 0
 
     var body: some View {
         if media.title.isEmpty {
@@ -362,6 +384,7 @@ struct MusicTab: View {
                         control("forward.fill", 18) { media.next() }
                     }
                     .frame(maxWidth: .infinity)
+                    .overlay(alignment: .trailing) { volume }
                 }
             }
         }
@@ -378,6 +401,30 @@ struct MusicTab: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
+    }
+
+    /// Re-read once a second while the page is open, so the volume keys show up here too.
+    private var volume: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let _ = dragged   // redraw as you drag instead of at the next tick
+            let v = media.volume
+            HStack(spacing: 6) {
+                Image(systemName: v == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 10)).frame(width: 15)
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.22))
+                        Capsule().fill(media.tint).frame(width: g.size.width * v)
+                    }
+                    .frame(height: 5).frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { media.setVolume(max(0, min(1, $0.location.x / g.size.width))); dragged += 1 })
+                }
+                .frame(width: 92, height: 16)
+            }
+            .foregroundStyle(.white.opacity(0.75))
+            .help("\(media.sourceName) volume: \(Int((v * 100).rounded()))%")
+        }
     }
 
     private var progress: some View {

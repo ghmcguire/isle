@@ -2,8 +2,8 @@
 
 A lightweight Dynamic Island for the MacBook notch. Hover the notch to open it.
 
-- **Home Assistant**: pinned lights, scenes and scripts; calendars and timers. Click a light to toggle it, drag
-  across it to dim, or open its palette for warmth and a color wheel
+- **Home Assistant**: pinned lights, scenes and scripts; calendars and timers. Click a light to toggle it, scroll
+  or drag across it to dim, or open its palette for warmth and a color wheel
 - **Music**: Spotify and YouTube in the browser, anything in macOS Now Playing, and Music Assistant players
 - **Live activities**: calls, music, timers, upcoming events, builds and AI coding agents, with extra ones in bubbles beside the notch
 - **Calls**: mute, camera and leave for Zoom, Teams, Meet and others; FaceTime and iPhone calls show up
@@ -19,7 +19,8 @@ This is a personal project, shaped around one person's setup. Parts of it will n
 ## Gestures
 Swipe with two fingers on the notch: sideways to change track, up or down for volume. This works anywhere on
 the closed island, and on the open one over the header or the music page. A skip arrow follows your fingers and
-lights up when the swipe counts; volume shows as a bar. Tabs with nothing to show are hidden.
+lights up when the swipe counts; volume shows as a bar. While a Music Assistant speaker is playing, volume
+means that speaker; the music page has a slider for it too. Tabs with nothing to show are hidden.
 
 Bluetooth headphones get a short animation with their battery level when they connect.
 

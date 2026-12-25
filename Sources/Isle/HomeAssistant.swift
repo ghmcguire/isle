@@ -57,6 +57,12 @@ final class HomeAssistant {
     var status = "Not connected"
     var connected = false
     var editing = false
+    /// Brightness or volume you're setting right now (0...1), shown until Home Assistant catches up.
+    var held: [String: Double] = [:]
+    /// The light under the pointer, which scrolling dims.
+    @ObservationIgnored var hovered: String?
+    @ObservationIgnored private var sent: [String: Date] = [:]
+    @ObservationIgnored private var settling: [String: Task<Void, Never>] = [:]
 
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var nextID = 1
@@ -328,6 +334,32 @@ final class HomeAssistant {
         adjusted = .now
         call("light", "turn_on", id, data)
     }
+
+    /// Sets a light's brightness or a speaker's volume from a drag or a scroll: a few calls a second
+    /// while it moves, and one more where it comes to rest.
+    func set(_ id: String, to level: Double) {
+        let light = id.hasPrefix("light.")
+        let v = min(1, max(light ? 0.01 : 0, level))
+        held[id] = v
+        let send = { [weak self] in
+            guard let self else { return }
+            self.sent[id] = .now
+            if light { self.call("light", "turn_on", id, ["brightness_pct": Int((v * 100).rounded())]) }
+            else { self.call("media_player", "volume_set", id, ["volume_level": v]) }
+        }
+        if Date.now.timeIntervalSince(sent[id] ?? .distantPast) > 0.2 { send() }
+        settling[id]?.cancel()
+        settling[id] = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            send()
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { self?.held[id] = nil }
+        }
+    }
+
+    /// Where a light is, or is being taken.
+    func level(_ e: Entity) -> Double { held[e.id] ?? (e.on ? e.brightness ?? 1 : 0) }
 
     func call(_ domain: String, _ service: String, _ id: String, _ data: [String: Any] = [:]) {
         guard connected else { return }
