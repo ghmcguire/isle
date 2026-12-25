@@ -105,18 +105,22 @@ struct HubDevTab: View {
     private func card(_ name: String, _ jobs: [HubDev.JobButton]) -> some View {
         let info = (hub.attributes["projects"] as? [String: [String: Any]])?[name] ?? [:]
         return VStack(alignment: .leading, spacing: 5) {
-            Text(name).font(.system(size: 12, weight: .bold, design: .rounded))
+            HStack(spacing: 6) {
+                Image(systemName: "folder.fill").font(.system(size: 10)).foregroundStyle(Color(0x5AA2FF))
+                Text(name).font(.system(size: 12, weight: .bold, design: .rounded)).lineLimit(1)
+            }
             HStack(spacing: 4) {
-                if let b = info["branch"] as? String { chip(b) }
+                if let b = info["branch"] as? String { chip("⑂ " + b) }
                 if let n = info["dirty_count"] as? Int, n > 0 { chip("\(n) changed").fixedSize() }
                 let ahead = info["ahead"] as? Int ?? 0, behind = info["behind"] as? Int ?? 0
                 if ahead + behind > 0 { chip("↑\(ahead) ↓\(behind)").fixedSize() }
             }
             .help(info["last_commit"] as? String ?? "")
             Text(info["last_commit"] as? String ?? "").font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
-            ForEach(Array(stride(from: 0, to: jobs.count, by: 3)), id: \.self) { i in
+            // Two to a row; with an odd number the first gets a row to itself.
+            ForEach(Array(stride(from: -(jobs.count % 2), to: jobs.count, by: 2)), id: \.self) { i in
                 HStack(spacing: 4) {
-                    ForEach(jobs[i..<min(i + 3, jobs.count)]) { button($0) }
+                    ForEach(jobs[max(0, i)..<min(i + 2, jobs.count)]) { button($0) }
                 }
             }
             Spacer(minLength: 0)
@@ -124,7 +128,7 @@ struct HubDevTab: View {
         }
         .padding(9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
+        .modifier(Card())
     }
 
     private func chip(_ text: String) -> some View {
@@ -137,10 +141,12 @@ struct HubDevTab: View {
     private func button(_ b: HubDev.JobButton) -> some View {
         let armed = b.job == "clean" && hub.armed
         let running = !b.job.hasSuffix("_stop") && (hub.state(b.job) == "running" || hub.pending == b.job)
-        let label = Text(armed ? "Tap again" : b.label)
-            .font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
-            .padding(.horizontal, 3)
-            .frame(maxWidth: .infinity, minHeight: 26)
+        let symbol = b.job.hasSuffix("_stop") ? "stop.fill" : b.job.hasSuffix("start") ? "play.fill"
+            : b.job.hasSuffix("install") ? "arrow.down.circle.fill" : b.job.hasSuffix("build") ? "hammer.fill" : "sparkles"
+        let label = Label(armed ? "Tap again" : b.label, systemImage: symbol)
+            .font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: 23)
             .modifier(Tile(on: armed || running, tint: armed ? .orange : .blue))
         Group {
             if b.job == "android_install" && hub.androidDevices.count > 1 {

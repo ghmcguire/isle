@@ -113,7 +113,7 @@ struct DiscordTab: View {
                                 Text(m.body).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
                             }
                             .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                            .modifier(Tile())
+                            .modifier(Card(radius: 12))
                         }
                         .buttonStyle(.plain)
                     }

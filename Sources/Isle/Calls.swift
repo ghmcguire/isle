@@ -299,7 +299,7 @@ struct CallTab: View {
         if let c = calls.call {
             VStack(spacing: 10) {
                 HStack(spacing: 6) {
-                    Circle().fill(.green).frame(width: 7, height: 7)
+                    Circle().fill(.green).frame(width: 7, height: 7).shadow(color: .green, radius: 5)
                     Text(c.ringing ? "Ringing · \(c.name)" : c.site.map { "\($0) · \(c.name)" } ?? "\(c.name) call").font(.system(size: 13, weight: .semibold))
                     if !c.ringing { Text(c.started, style: .timer).font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary) }
                 }
@@ -321,7 +321,7 @@ struct CallTab: View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
-                    .background(Circle().fill(fill)).contentTransition(.symbolEffect(.replace))
+                    .background(Circle().fill(fill.gradient)).overlay(Circle().strokeBorder(.white.opacity(0.14))).contentTransition(.symbolEffect(.replace))
                 Text(label).font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }

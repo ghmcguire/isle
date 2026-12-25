@@ -39,8 +39,10 @@ codesign --force --sign "${IDENTITY:--}" "$APP"
 echo "Built $APP"
 if [ "${1:-}" = install ]; then
   pkill -x Isle || true
+  while pgrep -x Isle >/dev/null; do sleep 0.2; done   # opening while it quits fails with error -600
   rm -rf /Applications/Isle.app
   cp -R "$APP" /Applications/Isle.app
+  sleep 0.5
   open /Applications/Isle.app
   echo "Installed and launched"
 fi

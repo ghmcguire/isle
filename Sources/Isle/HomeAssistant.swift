@@ -27,6 +27,12 @@ struct Entity: Identifiable, Equatable {
     var state = "unknown"
     var name = ""
     var brightness: Double?
+    var modes: [String] = []
+    var rgb: [Double]?
+    var hs: [Double]?
+    var kelvin: Int?
+    var minKelvin = 2000
+    var maxKelvin = 6500
     var domain: String { String(id.prefix { $0 != "." }) }
     var on: Bool { ["light", "switch", "fan", "input_boolean"].contains(domain) && state == "on" }
     var icon: String {
@@ -277,6 +283,13 @@ final class HomeAssistant {
         if let a = v["a"] as? [String: Any] {
             if let n = a["friendly_name"] as? String { e.name = n }
             if a.keys.contains("brightness") { e.brightness = (a["brightness"] as? NSNumber).map { $0.doubleValue / 255 } }
+            if let m = a["supported_color_modes"] as? [String] { e.modes = m }
+            // These go null while the light is off.
+            if a.keys.contains("rgb_color") { e.rgb = (a["rgb_color"] as? [NSNumber])?.map(\.doubleValue) }
+            if a.keys.contains("hs_color") { e.hs = (a["hs_color"] as? [NSNumber])?.map(\.doubleValue) }
+            if a.keys.contains("color_temp_kelvin") { e.kelvin = (a["color_temp_kelvin"] as? NSNumber)?.intValue }
+            if let k = a["min_color_temp_kelvin"] as? NSNumber { e.minKelvin = k.intValue }
+            if let k = a["max_color_temp_kelvin"] as? NSNumber { e.maxKelvin = k.intValue }
         }
         entities[id] = e
         if announce, old != e.state, ["on", "off"].contains(e.state), ["light", "switch", "fan"].contains(e.domain) {
@@ -307,6 +320,15 @@ final class HomeAssistant {
         call(e.domain, service, e.id)
     }
 
+    @ObservationIgnored private var adjusted = Date.distantPast
+
+    /// Light changes from a drag: a few a second while it moves, then where it ended.
+    func adjust(_ id: String, _ data: [String: Any], final: Bool) {
+        guard final || Date.now.timeIntervalSince(adjusted) > 0.2 else { return }
+        adjusted = .now
+        call("light", "turn_on", id, data)
+    }
+
     func call(_ domain: String, _ service: String, _ id: String, _ data: [String: Any] = [:]) {
         guard connected else { return }
         send(["type": "call_service", "domain": domain, "service": service, "service_data": data, "target": ["entity_id": id]])
@@ -317,24 +339,23 @@ struct HomeTab: View {
     private var ha: HomeAssistant { Services.shared.home }
     private var editing: Bool { ha.editing }
     @State private var search = ""
+    @State private var adjusting: String?
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
 
     var body: some View {
         if !ha.connected {
             Hint(icon: "house", text: ha.status, button: "Open Settings") { NotificationCenter.default.post(name: .openSettings, object: nil) }
+        } else if let id = adjusting, let light = ha.entities[id] {
+            LightPanel(light: light) { adjusting = nil }
         } else {
             VStack(spacing: 6) {
-                HStack {
-                    if editing {
+                if editing {
+                    HStack {
                         TextField("Search to add lights, scenes, scripts", text: $search).textFieldStyle(.roundedBorder)
+                        Button("Done") { search = ""; ha.setEditing(false) }.buttonStyle(PillButtonStyle(tint: Tab.home.accent))
                     }
-                    Spacer()
-                    Button(editing ? "Done" : "Edit pins") {
-                        search = ""
-                        ha.setEditing(!editing)
-                    }
+                    .controlSize(.small)
                 }
-                .controlSize(.small)
                 ScrollView {
                     if editing { editor } else { tiles }
                 }
@@ -347,22 +368,16 @@ struct HomeTab: View {
     private var tiles: some View {
         LazyVGrid(columns: columns, spacing: 8) {
             ForEach(ha.favorites.compactMap { ha.entities[$0] }) { e in
-                Button { ha.tap(e) } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Image(systemName: e.icon).font(.system(size: 14))
-                            Spacer()
-                            if e.on, let b = e.brightness { Text("\(Int(b * 100))%").font(.system(size: 10, weight: .semibold)) }
-                        }
-                        Text(e.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                Group {
+                    if e.dimmable && e.state != "unavailable" {
+                        LightTile(light: e) { adjusting = e.id }
+                    } else {
+                        plain(e)
                     }
-                    .padding(9)
-                    .modifier(Tile(on: e.on))
                 }
-                .buttonStyle(.plain)
-                .opacity(e.state == "unavailable" ? 0.4 : 1)
                 .contextMenu {
-                    if e.domain == "light" {
+                    if e.dimmable {
+                        Button(e.hasColor ? "Color and brightness…" : "Brightness…") { adjusting = e.id }
                         ForEach([10, 25, 50, 75, 100], id: \.self) { p in
                             Button("\(p)% brightness") { ha.call("light", "turn_on", e.id, ["brightness_pct": p]) }
                         }
@@ -373,6 +388,40 @@ struct HomeTab: View {
                     Button("Unpin") { ha.setFavorite(e.id, false) }
                 }
             }
+            Button { search = ""; ha.setEditing(true) } label: {
+                Label("Edit pins", systemImage: "plus").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [4])))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func plain(_ e: Entity) -> some View {
+        Button { ha.tap(e) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: e.icon).font(.system(size: 12, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill((e.on ? Color.black : tint(e.domain)).opacity(e.on ? 0.15 : 0.4)))
+                Text(e.name).font(.system(size: 11, weight: .semibold)).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(9)
+            .frame(height: 50)
+            .modifier(Tile(on: e.on))
+        }
+        .buttonStyle(.plain)
+        .opacity(e.state == "unavailable" ? 0.4 : 1)
+    }
+
+    private func tint(_ domain: String) -> Color {
+        switch domain {
+        case "scene": Color(0x9B5CF6)
+        case "script": Color(0x2F7BF5)
+        case "fan": Color(0x14A8B5)
+        default: Color(0xF29F3D)
         }
     }
 

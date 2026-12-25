@@ -2,7 +2,8 @@
 
 A lightweight Dynamic Island for the MacBook notch. Hover the notch to open it.
 
-- **Home Assistant**: pinned lights, scenes and scripts; calendars and timers
+- **Home Assistant**: pinned lights, scenes and scripts; calendars and timers. Click a light to toggle it, drag
+  across it to dim, or open its palette for warmth and a color wheel
 - **Music**: Spotify and YouTube in the browser, anything in macOS Now Playing, and Music Assistant players
 - **Live activities**: calls, music, timers, upcoming events, builds and AI coding agents, with extra ones in bubbles beside the notch
 - **Calls**: mute, camera and leave for Zoom, Teams, Meet and others; FaceTime and iPhone calls show up

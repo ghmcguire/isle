@@ -105,10 +105,11 @@ final class Agenda {
 struct CalendarTab: View {
     private var agenda: Agenda { Services.shared.agenda }
     private var timers: Timers { Services.shared.timers }
+    private let tint = Tab.calendar.accent
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            timerColumn.frame(width: 250)
+        HStack(alignment: .top, spacing: 12) {
+            timerColumn.padding(10).frame(width: 250).frame(maxHeight: .infinity, alignment: .top).modifier(Card())
             eventColumn
         }
         .onAppear { agenda.refresh() }
@@ -116,11 +117,13 @@ struct CalendarTab: View {
 
     private var timerColumn: some View {
         VStack(alignment: .leading, spacing: 6) {
-            heading("TIMERS")
+            Heading(title: "Timers", icon: "timer", tint: .yellow, count: timers.active.count)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
                 ForEach([1, 3, 5, 10, 15, 25, 30, 60], id: \.self) { m in
                     Button { timers.add(seconds: Double(m * 60)) } label: {
-                        Text("\(m)m").font(.system(size: 11, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 24).modifier(Tile())
+                        Text("\(m)m").font(.system(size: 11, weight: .bold, design: .rounded)).frame(maxWidth: .infinity, minHeight: 24)
+                            .background(Capsule().fill(.white.opacity(0.11)))
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -128,14 +131,14 @@ struct CalendarTab: View {
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(timers.active) { t in
-                        row(t.name) {
-                            CountdownText(end: t.end).font(.system(size: 13, weight: .bold, design: .rounded))
+                        timer(t.name) {
+                            CountdownText(end: t.end).font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.yellow)
                             icon("xmark.circle.fill") { timers.cancel(t.id) }
                         }
                     }
                     ForEach(timers.home.values.filter { $0.state != "active" }.sorted { $0.name < $1.name }) { t in
-                        row(t.name) {
-                            Text(t.state == "paused" ? t.remaining : t.duration).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                        timer(t.name) {
+                            Text(t.state == "paused" ? t.remaining : t.duration).font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit()
                             icon("play.circle.fill") { Services.shared.home.call("timer", "start", t.id) }
                         }
                     }
@@ -148,13 +151,13 @@ struct CalendarTab: View {
     private var eventColumn: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                heading("NEXT 7 DAYS")
+                Heading(title: "Next 7 days", icon: "calendar", tint: tint, count: min(20, agenda.upcoming.count))
                 Spacer()
                 Menu {
                     ForEach(agenda.names.keys.sorted(), id: \.self) { id in
                         Toggle(agenda.names[id] ?? id, isOn: Binding(get: { !agenda.hidden.contains(id) }, set: { agenda.setHidden(id, !$0) }))
                     }
-                } label: { Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 11)) }
+                } label: { Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 12)) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             }
             if agenda.upcoming.isEmpty {
@@ -162,18 +165,41 @@ struct CalendarTab: View {
             } else {
                 ScrollView {
                     VStack(spacing: 4) {
-                        ForEach(agenda.upcoming.prefix(20)) { e in
-                            row(e.title, detail: "\(when(e)) · \(agenda.names[e.calendar] ?? "")") {
-                                if let l = e.link {
-                                    Button("Join") { NSWorkspace.shared.open(l) }.controlSize(.mini)
-                                }
-                            }
-                        }
+                        ForEach(agenda.upcoming.prefix(20)) { event($0) }
                     }
+                    .padding(.vertical, 2)
                 }
                 .scrollIndicators(.never)
             }
         }
+    }
+
+    /// One colour per calendar, the same every launch.
+    private func color(_ calendar: String) -> Color {
+        let palette = [Color(0xE8506A), Color(0x2F7BF5), Color(0x1FB866), Color(0xF29F3D), Color(0x9B5CF6), Color(0x14A8B5)]
+        return palette[calendar.unicodeScalars.reduce(0) { $0 + Int($1.value) } % palette.count]
+    }
+
+    private func event(_ e: Agenda.Event) -> some View {
+        let day = max(e.start, .now)
+        return HStack(spacing: 9) {
+            VStack(spacing: -1) {
+                Text(day.formatted(.dateTime.weekday(.abbreviated)).uppercased()).font(.system(size: 7, weight: .heavy))
+                Text(day.formatted(.dateTime.day())).font(.system(size: 14, weight: .bold, design: .rounded))
+            }
+            .frame(width: 32, height: 30)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color(e.calendar).gradient))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(e.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text("\(when(e)) · \(agenda.names[e.calendar] ?? "")").font(.system(size: 10)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if let l = e.link {
+                Button("Join") { NSWorkspace.shared.open(l) }.buttonStyle(PillButtonStyle(tint: color(e.calendar)))
+            }
+        }
+        .padding(5)
+        .modifier(Card(radius: 12))
     }
 
     private func when(_ e: Agenda.Event) -> String {
@@ -182,22 +208,17 @@ struct CalendarTab: View {
         return e.allDay ? "\(day), all day" : "\(day) \(e.start.formatted(date: .omitted, time: .shortened))"
     }
 
-    private func heading(_ t: String) -> some View { Text(t).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
-
     private func icon(_ name: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: 14)).foregroundStyle(.secondary) }.buttonStyle(.plain)
+        Button(action: action) { Image(systemName: name).font(.system(size: 15)).foregroundStyle(.white.opacity(0.75)) }.buttonStyle(.plain)
     }
 
-    private func row<T: View>(_ title: String, detail: String = "", @ViewBuilder trailing: () -> T) -> some View {
+    private func timer<T: View>(_ title: String, @ViewBuilder trailing: () -> T) -> some View {
         HStack(spacing: 6) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                if !detail.isEmpty { Text(detail).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1) }
-            }
+            Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1)
             Spacer(minLength: 4)
             trailing()
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.black.opacity(0.28)))
     }
 }

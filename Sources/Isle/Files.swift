@@ -1,4 +1,5 @@
 import SwiftUI
+import QuickLookThumbnailing
 import AppKit
 import Observation
 import UniformTypeIdentifiers
@@ -87,12 +88,25 @@ final class Shelf {
 struct FileChip: View {
     let url: URL
     var removable = false
+    @State private var preview: NSImage?
+
     var body: some View {
-        VStack(spacing: 3) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 34, height: 34)
-            Text(url.lastPathComponent).font(.system(size: 10)).lineLimit(1).truncationMode(.middle)
+        VStack(spacing: 4) {
+            Group {
+                if let preview {
+                    Image(nsImage: preview).resizable().aspectRatio(contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .shadow(color: .black.opacity(0.4), radius: 3, y: 2)
+                } else {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().aspectRatio(contentMode: .fit)
+                }
+            }
+            .frame(width: 66, height: 38)
+            Text(url.lastPathComponent).font(.system(size: 9, weight: .medium)).lineLimit(1).truncationMode(.middle)
         }
-        .frame(width: 70, height: 56)
+        .padding(.horizontal, 5)
+        .frame(width: 80, height: 62)
+        .modifier(Card(radius: 10))
         .contentShape(Rectangle())
         .onTapGesture { NSWorkspace.shared.open(url) }
         .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
@@ -102,38 +116,48 @@ struct FileChip: View {
             if removable { Button("Remove from Shelf") { Services.shared.shelf.items.removeAll { $0 == url } } }
         }
         .help(url.lastPathComponent)
+        .task(id: url) {
+            let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 66, height: 38), scale: 2, representationTypes: .thumbnail)
+            preview = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+        }
     }
 }
 
 struct FilesTab: View {
     var dropping: Bool
     private var shelf: Shelf { Services.shared.shelf }
+    private let tint = Tab.files.accent
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text("SHELF").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                Heading(title: "Shelf", icon: "tray.full.fill", tint: tint, count: shelf.items.count)
                 Spacer()
                 if !shelf.items.isEmpty {
-                    Button("AirDrop") { shelf.airdrop() }
-                    Button("Clear") { shelf.items = [] }
+                    Button("AirDrop") { shelf.airdrop() }.buttonStyle(PillButtonStyle(tint: tint))
+                    Button("Clear") { shelf.items = [] }.buttonStyle(PillButtonStyle())
                 }
             }
-            .controlSize(.mini)
             ScrollView(.horizontal) {
-                HStack {
-                    if shelf.items.isEmpty { Text("Drop files here").font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 8) }
-                    ForEach(shelf.items, id: \.self) { FileChip(url: $0, removable: true) }
-                }
-                .frame(minHeight: 56)
+                HStack { ForEach(shelf.items, id: \.self) { FileChip(url: $0, removable: true) } }.padding(.horizontal, 5)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).strokeBorder(dropping ? Color.accentColor : .white.opacity(0.15), style: StrokeStyle(lineWidth: 1.5, dash: [5])))
-            Text("RECENT DOWNLOADS").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity).frame(height: 70)
+            .overlay {
+                if shelf.items.isEmpty {
+                    Label(dropping ? "Let go to keep it here" : "Drop files here to keep them handy", systemImage: "arrow.down.doc.fill")
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(dropping ? 1 : 0.65))
+                        .allowsHitTesting(false)
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(tint.opacity(dropping ? 0.35 : 0.12)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(dropping ? .white : tint.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])).allowsHitTesting(false))
+            Heading(title: "Recent downloads", icon: "arrow.down.circle.fill", tint: tint)
             if let problem = shelf.problem {
                 Text("\(problem) Allow Isle under Privacy & Security → Files and Folders.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2).frame(height: 56)
+                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2).frame(height: 62)
             } else {
-                ScrollView(.horizontal) { HStack { ForEach(shelf.downloads, id: \.self) { FileChip(url: $0) } } }.frame(height: 56)
+                ScrollView(.horizontal) { HStack(spacing: 6) { ForEach(shelf.downloads, id: \.self) { FileChip(url: $0) } } }.frame(height: 62)
             }
         }
         .scrollIndicators(.never)

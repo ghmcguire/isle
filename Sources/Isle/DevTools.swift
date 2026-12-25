@@ -186,40 +186,47 @@ final class BuildWatcher {
 
 struct DevTab: View {
     private var dev: DevTools { Services.shared.dev }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            column("TASKS & AGENTS") {
-                ForEach(Services.shared.agents.sessions) { a in
-                    row(a.state == "done" ? "checkmark.circle.fill" : a.state == "waiting" ? "hand.raised.fill" : "sparkles",
+        let sessions = Services.shared.agents.sessions
+        HStack(alignment: .top, spacing: 10) {
+            column("Tasks & agents", "sparkles", Color(0x9B5CF6), count: sessions.count + dev.running.count) {
+                ForEach(sessions) { a in
+                    row(a.state == "done" ? "checkmark" : a.state == "waiting" ? "hand.raised.fill" : "sparkles",
                         a.state == "done" ? .green : a.state == "waiting" ? .orange : .purple, "\(a.name) · \(a.project)") {
                         button("arrow.up.forward") { Services.shared.agents.open(a) }
                     }
                 }
                 ForEach(dev.running) { j in
-                    row("circle.dotted", .orange, j.title) { Text(j.started, style: .timer).monospacedDigit() }
+                    row("hourglass", .orange, j.title) { Text(j.started, style: .timer).monospacedDigit() }
                 }
                 ForEach(dev.history) { j in
-                    row(j.ok == true ? "checkmark.circle.fill" : "xmark.circle.fill", j.ok == true ? .green : .red, j.title) { Text(j.ended ?? .now, style: .time) }
+                    row(j.ok == true ? "checkmark" : "xmark", j.ok == true ? .green : .red, j.title) { Text(j.ended ?? .now, style: .time) }
                 }
-                if dev.running.isEmpty && dev.history.isEmpty && Services.shared.agents.sessions.isEmpty { empty("Use  isle run <cmd>") }
+                if dev.running.isEmpty && dev.history.isEmpty && sessions.isEmpty { empty("terminal", "Use  isle run <cmd>") }
             }
-            column("DEVICES") {
+            column("Devices", "iphone", Color(0x14A8B5), count: dev.devices.count) {
                 ForEach(dev.devices) { d in
                     row(d.android ? "candybarphone" : "iphone", .green, d.name) { button("stop.fill") { dev.stop(d) } }
                 }
-                if dev.devices.isEmpty { empty("None running") }
+                if dev.devices.isEmpty { empty("iphone.slash", "None running") }
                 if !dev.avds.isEmpty {
                     Menu("Start emulator") { ForEach(dev.avds, id: \.self) { a in Button(a) { dev.boot(a) } } }.controlSize(.small)
+                        .frame(maxWidth: .infinity)
                 }
             }
-            column("SERVERS") {
+            column("Servers", "network", Color(0x1FB866), count: dev.servers.count) {
                 ForEach(dev.servers) { s in
-                    row("circle.fill", .green, ":\(s.port)  \(s.name)") {
-                        button("safari") { NSWorkspace.shared.open(URL(string: "http://localhost:\(s.port)")!) }
+                    HStack(spacing: 6) {
+                        Text(verbatim: "\(s.port)").font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .frame(width: 44, height: 17).background(Capsule().fill(Color(0x1FB866).opacity(0.35)))
+                        Text(s.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                        Spacer(minLength: 2)
+                        button("safari.fill") { NSWorkspace.shared.open(URL(string: "http://localhost:\(s.port)")!) }.foregroundStyle(.white.opacity(0.7))
                     }
                     .contextMenu { Button("Stop \(s.name) (pid \(s.pid))") { kill(s.pid, SIGTERM) } }
                 }
-                if dev.servers.isEmpty { empty("Nothing listening") }
+                if dev.servers.isEmpty { empty("moon.zzz.fill", "Nothing listening") }
             }
         }
         .task {
@@ -230,23 +237,34 @@ struct DevTab: View {
         }
     }
 
-    private func column<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
-            ScrollView { VStack(alignment: .leading, spacing: 5, content: content) }.scrollIndicators(.never)
+    private func column<C: View>(_ title: String, _ icon: String, _ tint: Color, count: Int, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Heading(title: title, icon: icon, tint: tint, count: count)
+            ScrollView { VStack(alignment: .leading, spacing: 5, content: content).frame(maxWidth: .infinity, alignment: .leading) }
+                .scrollIndicators(.never)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .modifier(Card())
     }
     private func row<T: View>(_ icon: String, _ tint: Color, _ title: String, @ViewBuilder _ trailing: () -> T) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 9)).foregroundStyle(tint)
-            Text(title).font(.system(size: 11)).lineLimit(1)
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 8, weight: .bold))
+                .frame(width: 17, height: 17).background(Circle().fill(tint.opacity(0.45)))
+            Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1)
             Spacer(minLength: 2)
-            trailing().font(.system(size: 10)).foregroundStyle(.secondary)
+            trailing().font(.system(size: 10)).foregroundStyle(.white.opacity(0.6))
         }
     }
     private func button(_ icon: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).contentShape(Rectangle()) }.buttonStyle(.plain)
+        Button(action: action) { Image(systemName: icon).frame(width: 18, height: 17).contentShape(Rectangle()) }.buttonStyle(.plain)
     }
-    private func empty(_ t: String) -> some View { Text(t).font(.system(size: 11)).foregroundStyle(.secondary) }
+    private func empty(_ icon: String, _ text: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 18))
+            Text(text).font(.system(size: 11))
+        }
+        .foregroundStyle(.white.opacity(0.45))
+        .frame(maxWidth: .infinity).padding(.top, 14)
+    }
 }

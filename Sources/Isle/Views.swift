@@ -94,6 +94,11 @@ struct IslandView: View {
                 Backdrop(art: art, size: size, notch: s.island.notch.height)
                     .clipShape(shape)
                     .transition(.opacity)
+            } else if expanded {
+                TabBackdrop(colors: pageColors, size: size, notch: s.island.notch.height)
+                    .id(s.island.tab)   // crossfades from page to page
+                    .clipShape(shape)
+                    .transition(.opacity)
             }
             content(expanded: expanded, compact: compact)
                 .frame(width: size.width, height: size.height, alignment: .top)
@@ -129,6 +134,15 @@ struct IslandView: View {
         .onChange(of: dropping) { _, on in if on { s.island.expand(.files) } }
         .preferredColorScheme(.dark)
         .environment(\.colorScheme, .dark)
+    }
+
+    /// The Home page takes its colours from whatever lights are on.
+    private var pageColors: (Color, Color) {
+        let tab = s.island.tab
+        guard tab == .home else { return tab.colors }
+        let lit = s.home.favorites.compactMap { s.home.entities[$0] }.filter { $0.domain == "light" && $0.on }.map(\.glow)
+        guard let first = lit.first else { return tab.colors }
+        return (first, lit.dropFirst().first { $0 != first } ?? first)
     }
 
     /// The same cover in the island and on the music page, so it grows from one into the other.
@@ -288,8 +302,8 @@ struct IslandView: View {
                 Button { s.island.tab = t } label: {
                     Image(systemName: t.icon).font(.system(size: 11, weight: .semibold))
                         .frame(width: 30, height: 22)
-                        .background(Capsule().fill(.white.opacity(s.island.tab == t ? 0.16 : 0)))
-                        .foregroundStyle(s.island.tab == t ? .white : .gray)
+                        .background(Capsule().fill(t.accent.opacity(s.island.tab == t ? 0.55 : 0)))
+                        .foregroundStyle(s.island.tab == t ? .white : .white.opacity(0.5))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -342,28 +356,5 @@ struct GaugeView: View {
                 .offset(x: way * 44 * gauge.value)
             }
         }
-    }
-}
-
-struct Tile: ViewModifier {
-    var on = false
-    var tint = Color.yellow
-    func body(content: Content) -> some View {
-        content.background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? tint.opacity(0.85) : .white.opacity(0.09)))
-            .foregroundStyle(on ? .black : .white)
-    }
-}
-
-struct Hint: View {
-    var icon: String, text: String
-    var button: String?
-    var action: () -> Void = {}
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 24)).foregroundStyle(.secondary)
-            Text(text).font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            if let button { Button(button, action: action).controlSize(.small) }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
