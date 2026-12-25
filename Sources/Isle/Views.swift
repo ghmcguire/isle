@@ -71,7 +71,11 @@ struct LoopingIndicator: NSViewRepresentable {
         }
         return v
     }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func updateNSView(_ nsView: NSView, context: Context) {
+        for layer in nsView.layer?.sublayers ?? [] {
+            if let ring = layer as? CAShapeLayer { ring.strokeColor = color.cgColor } else { layer.backgroundColor = color.cgColor }
+        }
+    }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? { CGSize(width: 18, height: 16) }
 }
 
@@ -94,6 +98,18 @@ struct IslandView: View {
             content(expanded: expanded, compact: compact)
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .clipShape(shape)
+            cover(expanded: expanded, compact: compact)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+            // Open: a floating pill over the page. Closed: the island itself grows to hold it.
+            if let g = s.island.gauge {
+                GaugeView(gauge: g)
+                    .frame(width: 250, height: 34)
+                    .background(Capsule().fill(.black.opacity(expanded ? 0.82 : 0)))
+                    .overlay(Capsule().strokeBorder(.white.opacity(expanded ? 0.14 : 0)))
+                    .padding(.top, expanded ? size.height - 48 : s.island.notch.height + 2)
+                    .allowsHitTesting(false)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
         }
         .frame(width: size.width, height: size.height)
         .contentShape(shape)
@@ -103,6 +119,7 @@ struct IslandView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.spring(response: 0.36, dampingFraction: 0.74), value: size)
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: s.island.tab)
+        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: s.island.gauge)
         .animation(.spring(response: 0.42, dampingFraction: 0.68), value: s.bubbles)
         .animation(.easeInOut(duration: 0.5), value: s.media.title)
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
@@ -112,6 +129,26 @@ struct IslandView: View {
         .onChange(of: dropping) { _, on in if on { s.island.expand(.files) } }
         .preferredColorScheme(.dark)
         .environment(\.colorScheme, .dark)
+    }
+
+    /// The same cover in the island and on the music page, so it grows from one into the other.
+    @ViewBuilder
+    private func cover(expanded: Bool, compact: Compact) -> some View {
+        let notch = s.island.notch.height
+        let big = expanded && s.island.tab == .music && !s.media.title.isEmpty
+        if big || (!expanded && compact == .live(.music)) {
+            let side: CGFloat = big ? 118 : 20
+            Artwork(size: side, radius: big ? 14 : 5)
+                .shadow(color: .black.opacity(big ? 0.55 : 0), radius: 12, y: 5)
+                .scaleEffect(big && !s.media.playing ? 0.9 : 1)
+                .animation(.spring(response: 0.4, dampingFraction: 0.65), value: s.media.playing)
+                .onTapGesture { s.media.open() }
+                .help("Open this song")
+                .allowsHitTesting(big)
+                // Matches the room left by the wings and by MusicTab.
+                .offset(x: big ? 28 : 13, y: big ? notch + 33 : (notch - side) / 2)
+                .transition(.opacity)
+        }
     }
 
     @ViewBuilder
@@ -141,9 +178,13 @@ struct IslandView: View {
             .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .top)))
         } else {
             switch compact {
-            case .idle: EmptyView()
+            case .idle, .gauge: EmptyView()
             case .live(let l):
-                wings { liveIcon(l, size: 20) } trailing: { liveValue(l) }
+                wings {
+                    if l == .music { Color.clear.frame(width: 20, height: 20) }
+                    else if l == .timer || l == .event { liveIcon(l, size: 20).frame(width: 24, height: 24).overlay { ring(l) } }
+                    else { liveIcon(l, size: 20) }
+                } trailing: { liveValue(l) }
             case .banner:
                 if let b = s.island.banner {
                     HStack(spacing: 10) {
@@ -172,8 +213,8 @@ struct IslandView: View {
         case .call:
             Image(systemName: s.calls.muted ? "mic.slash.fill" : s.calls.call?.phone == true ? "phone.fill" : "video.fill")
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(s.calls.muted ? .red : .green)
-        case .timer: Image(systemName: "timer").font(.system(size: 13, weight: .semibold)).foregroundStyle(.yellow)
-        case .event: Image(systemName: "calendar").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+        case .timer: Image(systemName: "timer").font(.system(size: 12, weight: .semibold)).foregroundStyle(.yellow)
+        case .event: Image(systemName: "calendar").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
         case .task: LoopingIndicator(kind: .spinner, color: .systemBlue)
         case .agent:
             if s.agents.waiting { Image(systemName: "hand.raised.fill").font(.system(size: 13)).foregroundStyle(.pink) }
@@ -184,7 +225,7 @@ struct IslandView: View {
     @ViewBuilder
     private func liveValue(_ l: Live) -> some View {
         switch l {
-        case .music: LoopingIndicator(kind: .bars, color: .white)
+        case .music: LoopingIndicator(kind: .bars, color: s.media.current.tint)
         case .call: Circle().fill(s.calls.muted ? .red : .green).frame(width: 8, height: 8)
         case .timer:
             if let t = s.timers.active.first { compactTime { CountdownText(end: t.end) }.foregroundStyle(.yellow) }
@@ -196,6 +237,16 @@ struct IslandView: View {
             }
         case .task: Text("\(s.taskCount)").font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(.blue)
         case .agent: Text("\(s.agents.active.count)").font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(s.agents.waiting ? .pink : .purple)
+        }
+    }
+
+    /// Time left, for the activities that have an end.
+    @ViewBuilder
+    private func ring(_ l: Live) -> some View {
+        if l == .timer, let t = s.timers.active.first, let total = t.total {
+            Ring(shape: Capsule().inset(by: 1.5), end: t.end, total: total, color: .yellow)
+        } else if l == .event, let e = s.agenda.soon {
+            Ring(shape: Capsule().inset(by: 1.5), end: e.start, total: 600, color: .white)
         }
     }
 
@@ -214,6 +265,7 @@ struct IslandView: View {
                 }
                 .frame(width: s.bubbleWidth(l), height: s.island.notch.height - 2)
                 .background(Capsule().fill(.black))
+                .overlay { ring(l) }
                 .transition(.move(edge: .leading).combined(with: .scale(scale: 0.4)).combined(with: .opacity))
             }
         }
@@ -232,7 +284,7 @@ struct IslandView: View {
 
     private var header: some View {
         HStack(spacing: 2) {
-            ForEach(Tab.allCases.filter { $0 != .call || s.calls.call != nil }, id: \.self) { t in
+            ForEach(Tab.allCases.filter { $0 == s.island.tab || s.hasContent($0) }, id: \.self) { t in
                 Button { s.island.tab = t } label: {
                     Image(systemName: t.icon).font(.system(size: 11, weight: .semibold))
                         .frame(width: 30, height: 22)
@@ -252,6 +304,43 @@ struct IslandView: View {
                 Image(systemName: "gearshape.fill").font(.system(size: 11)).foregroundStyle(.gray).frame(width: 24, height: 22)
             }
             .buttonStyle(.plain)
+        }
+    }
+}
+
+/// A volume bar, or a skip arrow that slides with your fingers and lights up once the swipe counts.
+struct GaugeView: View {
+    var gauge: Gauge
+
+    var body: some View {
+        if gauge.kind == .level {
+            HStack(spacing: 10) {
+                Image(systemName: gauge.icon).font(.system(size: 13, weight: .semibold)).frame(width: 20)
+                Capsule().fill(.white.opacity(0.18))
+                    .overlay(alignment: .leading) {
+                        GeometryReader { g in Capsule().fill(.white).frame(width: g.size.width * gauge.value) }
+                    }
+                    .frame(height: 6)
+                Text(gauge.title).font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit()).frame(width: 36, alignment: .trailing)
+            }
+            .padding(.horizontal, 16)
+        } else {
+            let way: CGFloat = gauge.kind == .forward ? -1 : 1   // follows the fingers
+            ZStack {
+                Text(gauge.title).font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(gauge.armed ? .primary : .secondary)
+                    .offset(x: -way * 44)
+                ZStack {
+                    Circle().fill(.white.opacity(gauge.armed ? 1 : 0.12))
+                    Circle().trim(from: 0, to: gauge.value).stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90))
+                    Image(systemName: gauge.icon).font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(gauge.armed ? .black : .white)
+                        .symbolEffect(.bounce, value: gauge.armed)
+                }
+                .frame(width: 28, height: 28)
+                .scaleEffect(gauge.armed ? 1.12 : 1)
+                .offset(x: way * 44 * gauge.value)
+            }
         }
     }
 }

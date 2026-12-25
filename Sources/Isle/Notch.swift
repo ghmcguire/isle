@@ -33,6 +33,8 @@ final class IslandModel {
     var banner: Activity?
     var notch = CGSize(width: 200, height: 32)
     var pinned = false
+    var gauge: Gauge?
+    @ObservationIgnored private var gaugeTask: Task<Void, Never>?
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
 
     func expand(_ t: Tab? = nil) {
@@ -43,6 +45,16 @@ final class IslandModel {
     }
 
     func collapse() { expanded = false }
+
+    /// Feedback for a gesture, open or closed. Each call keeps it up a little longer.
+    func show(_ g: Gauge, seconds: Double = 1) {
+        gauge = g
+        gaugeTask?.cancel()
+        gaugeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.gauge = nil }
+        }
+    }
 
     /// Transient Dynamic Island style announcement.
     func flash(_ a: Activity, seconds: Double = 3.2) {
@@ -56,13 +68,23 @@ final class IslandModel {
     }
 }
 
+/// Live feedback for a gesture: a volume level, or how far a track swipe has got.
+struct Gauge: Equatable {
+    enum Kind { case level, forward, backward }
+    var kind: Kind
+    var icon: String
+    var title: String
+    var value: Double
+    var armed = false   // the swipe went far enough to count
+}
+
 /// Something going on right now. The first is shown in the island; the rest get bubbles beside it.
 enum Live: Hashable {
     case call, music, timer, event, task, agent
 }
 
 /// What the collapsed island is currently showing.
-enum Compact: Equatable { case idle, live(Live), banner }
+enum Compact: Equatable { case idle, live(Live), banner, gauge }
 
 extension Services {
     var live: [Live] {
@@ -76,14 +98,26 @@ extension Services {
         return l
     }
 
+    /// Tabs with nothing to show are left out of the header (`isle open` still reaches them).
+    func hasContent(_ t: Tab) -> Bool {
+        switch t {
+        case .call: calls.call != nil
+        case .music: !media.title.isEmpty
+        case .run: !HubDev.projects.isEmpty && hub.online
+        case .discord: !discord.messages.isEmpty
+        case .home, .calendar, .files, .dev: true
+        }
+    }
+
     var taskCount: Int { dev.running.count + hub.runningBuilds.count }
 
     var compact: Compact {
+        if island.gauge != nil { return .gauge }
         if island.banner != nil { return .banner }
         return live.first.map { Compact.live($0) } ?? .idle
     }
 
-    var bubbles: [Live] { island.expanded || island.banner != nil ? [] : Array(live.dropFirst().prefix(3)) }
+    var bubbles: [Live] { island.expanded || island.banner != nil || island.gauge != nil ? [] : Array(live.dropFirst().prefix(3)) }
 
     func bubbleWidth(_ l: Live) -> CGFloat {
         let d = island.notch.height - 2
@@ -100,6 +134,7 @@ extension Services {
         case .idle: return n
         case .live: return CGSize(width: n.width + 92, height: n.height)
         case .banner: return CGSize(width: max(n.width + 140, 380), height: n.height + 48)
+        case .gauge: return CGSize(width: max(n.width + 120, 320), height: n.height + 40)
         }
     }
 
@@ -159,9 +194,13 @@ final class NotchController {
     private var shrinkTask: Task<Void, Never>?
     private var model: IslandModel { Services.shared.island }
     private var host: HoverView<IslandView>!
+    private var travel = CGSize.zero
+    private var swiped = false
+    private var quietUntil = Date.distantPast   // a swipe shouldn't also open the island
+    private var openedAt = Date.distantPast
 
     init() {
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 4)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -172,6 +211,10 @@ final class NotchController {
         host = HoverView(rootView: IslandView())
         host.sizingOptions = []
         host.onHover = { [weak self] inside in self?.hover(inside) }
+        NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            let used = MainActor.assumeIsolated { self.map { event.window === $0.panel && $0.scroll(event) } ?? false }
+            return used ? nil : event
+        }
         panel.contentView = host
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -243,19 +286,66 @@ final class NotchController {
         return nil
     }
 
+    /// Swipe sideways to change track, up or down for volume: anywhere on the closed island, and on the
+    /// open one over the header or the music page (the other pages scroll).
+    private func scroll(_ e: NSEvent) -> Bool {
+        guard let p = pointer, pointerInside else { return false }
+        let ours = !model.expanded || model.tab == .music || p.y <= model.notch.height + 2
+        if e.phase == .began { NSLog("Isle swipe: y=%.0f open=%d used=%d", p.y, model.expanded ? 1 : 0, ours ? 1 : 0) }
+        guard ours else { return false }
+        if !model.expanded {
+            openTask?.cancel()
+            quietUntil = .now + 0.8
+        }
+        guard e.momentumPhase == [] else { return true }
+        if e.phase == .began || e.phase == .mayBegin {
+            travel = .zero
+            swiped = false
+        }
+        // Finger direction, whichever way "natural scrolling" is set.
+        let right = e.isDirectionInvertedFromDevice ? e.scrollingDeltaX : -e.scrollingDeltaX
+        let up = e.isDirectionInvertedFromDevice ? -e.scrollingDeltaY : e.scrollingDeltaY
+        travel.width += right
+        travel.height += up
+        let media = Services.shared.media
+        if abs(travel.width) > abs(travel.height) {
+            if swiped || abs(travel.width) < 4 { return true }
+            let forward = travel.width < 0
+            let kind: Gauge.Kind = forward ? .forward : .backward
+            let icon = forward ? "forward.fill" : "backward.fill"
+            guard !media.title.isEmpty else {
+                model.show(Gauge(kind: kind, icon: "music.note", title: "Nothing playing", value: 0))
+                return true
+            }
+            let progress = min(1, abs(travel.width) / 50)
+            swiped = progress >= 1
+            model.show(Gauge(kind: kind, icon: icon, title: forward ? "Next" : "Previous", value: progress, armed: swiped))
+            if swiped {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                forward ? media.next() : media.previous()
+            }
+        } else if up != 0 {
+            Volume.change(by: Float(e.hasPreciseScrollingDeltas ? up / 500 : (up > 0 ? 0.06 : -0.06)))
+        }
+        return true
+    }
+
     private func hover(_ inside: Bool) {
         if inside {
+            guard Date.now >= quietUntil else { return }
             model.pinned = false
             closeTask?.cancel()
             guard !model.expanded else { return }
             openTask = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(70))
+                try? await Task.sleep(for: .milliseconds(220))  // long enough to start a swipe first
                 guard let self, !Task.isCancelled, self.pointerInside else { return }
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                 // The page follows what's under the pointer: a bubble, else the announcement, else the
                 // island's own activity. With nothing going on, the last page stays.
                 let s = Services.shared
                 let page = self.hoveredBubble.map { s.tab(for: $0) } ?? self.model.banner?.tab ?? s.live.first.map { s.tab(for: $0) }
+                if page == nil && !s.hasContent(self.model.tab) { self.model.tab = .home }
+                self.openedAt = .now
                 self.model.expand(page)
             }
         } else {

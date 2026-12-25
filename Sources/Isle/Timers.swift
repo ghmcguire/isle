@@ -6,6 +6,21 @@ struct Countdown: Codable, Identifiable, Equatable {
     var id: String
     var name: String
     var end: Date
+    var total: Double?
+}
+
+/// Drains as the time runs out.
+struct Ring<S: Shape>: View {
+    var shape: S
+    var end: Date
+    var total: Double
+    var color: Color
+    var body: some View {
+        TimelineView(.periodic(from: end.addingTimeInterval(-8 * 86400), by: 1)) { context in
+            shape.trim(from: 0, to: max(0, min(1, end.timeIntervalSince(context.date) / max(1, total))))
+                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        }
+    }
 }
 
 /// Timers kept in Isle, plus Home Assistant's `timer.*` helpers. Nothing ticks here: each timer is one
@@ -26,7 +41,7 @@ final class Timers {
 
     /// Everything counting down right now, soonest first.
     var active: [Countdown] {
-        (local + home.values.compactMap { t in t.state == "active" ? t.end.map { Countdown(id: t.id, name: t.name, end: $0) } : nil })
+        (local + home.values.compactMap { t in t.state == "active" ? t.end.map { Countdown(id: t.id, name: t.name, end: $0, total: Self.clock(t.duration)) } : nil })
             .sorted { $0.end < $1.end }
     }
 
@@ -41,7 +56,7 @@ final class Timers {
 
     func add(seconds: Double, name: String = "") {
         guard seconds >= 1, seconds <= 7 * 86400 else { return }
-        let t = Countdown(id: UUID().uuidString, name: name.isEmpty ? "\(Self.short(seconds)) timer" : name, end: .now + seconds)
+        let t = Countdown(id: UUID().uuidString, name: name.isEmpty ? "\(Self.short(seconds)) timer" : name, end: .now + seconds, total: seconds)
         local.append(t)
         schedule(t)
         save()
@@ -86,6 +101,12 @@ final class Timers {
     }
 
     private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(local), forKey: "timers") }
+
+    /// Home Assistant writes durations as h:mm:ss.
+    static func clock(_ text: String) -> Double? {
+        let parts = text.split(separator: ":").compactMap { Double($0) }
+        return parts.isEmpty ? nil : parts.reduce(0) { $0 * 60 + $1 }
+    }
 
     static func short(_ s: Double) -> String {
         let s = Int(s)

@@ -15,10 +15,12 @@ struct Track {
     var backdrop: NSImage?   // tiny copy, blurred by the view: cheap to keep and to draw
     var artURL = ""
     var contentID = ""
+    var tint = NSColor.white
 
     mutating func setArt(_ image: NSImage?) {
         art = image.map { Self.scaled($0, 160) }
         backdrop = image.map { Self.scaled($0, 32) }
+        tint = backdrop.map(CoverColor.pick) ?? .white
     }
 
     private static func scaled(_ img: NSImage, _ side: CGFloat) -> NSImage {
@@ -66,6 +68,7 @@ final class Media {
     var artist: String { current.artist }
     var playing: Bool { current.playing }
     var art: NSImage? { current.art }
+    var tint: Color { Color(nsColor: current.tint) }
     var duration: Double { current.duration }
 
     // MARK: Music Assistant
@@ -269,6 +272,32 @@ final class Media {
     }
 }
 
+/// The cover's most vivid hue. Green and orange are left out: macOS uses them for camera and mic.
+enum CoverColor {
+    static func pick(_ image: NSImage) -> NSColor {
+        let side = 24
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let context = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return .white }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var weight = [CGFloat](repeating: 0, count: 18), saturation = weight, hues = weight
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
+            NSColor(deviceRed: CGFloat(pixels[i]) / 255, green: CGFloat(pixels[i + 1]) / 255, blue: CGFloat(pixels[i + 2]) / 255, alpha: 1)
+                .getHue(&h, saturation: &s, brightness: &v, alpha: &a)
+            let orange = h > 0.03 && h < 0.12, green = h > 0.19 && h < 0.47
+            guard s > 0.25, v > 0.25, !orange, !green else { continue }
+            let bin = min(17, Int(h * 18)), w = s * v
+            weight[bin] += w
+            saturation[bin] += s * w
+            hues[bin] += h * w
+        }
+        guard let best = weight.indices.max(by: { weight[$0] < weight[$1] }), weight[best] > 4 else { return .white }
+        return NSColor(deviceHue: hues[best] / weight[best], saturation: min(0.65, saturation[best] / weight[best]), brightness: 1, alpha: 1)
+    }
+}
+
 struct Artwork: View {
     var size: CGFloat, radius: CGFloat
     var body: some View {
@@ -316,12 +345,7 @@ struct MusicTab: View {
             Hint(icon: "music.note", text: media.unavailable ? "Now Playing isn't available on this macOS version" : "Nothing playing", button: "Open Spotify") { media.open() }
         } else {
             HStack(spacing: 18) {
-                Artwork(size: 118, radius: 14)
-                    .shadow(color: .black.opacity(0.55), radius: 12, y: 5)
-                    .scaleEffect(media.playing ? 1 : 0.9)
-                    .animation(.spring(response: 0.4, dampingFraction: 0.65), value: media.playing)
-                    .onTapGesture { media.open() }
-                    .help("Open this song")
+                Color.clear.frame(width: 118, height: 118)  // the floating cover sits here
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -367,7 +391,7 @@ struct MusicTab: View {
                     let fraction = total > 0 ? min(1, position / total) : 0
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.22))
-                        Capsule().fill(.white).frame(width: g.size.width * fraction)
+                        Capsule().fill(media.tint).frame(width: g.size.width * fraction)
                     }
                     .frame(height: scrub == nil ? 5 : 8).frame(maxHeight: .infinity)
                     .contentShape(Rectangle())

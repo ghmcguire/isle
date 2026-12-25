@@ -15,6 +15,13 @@ MacBook Pro it idles at about 18 MB with no measurable CPU.
 
 This is a personal project, shaped around one person's setup. Parts of it will need adjusting for yours.
 
+## Gestures
+Swipe with two fingers on the notch: sideways to change track, up or down for volume. This works anywhere on
+the closed island, and on the open one over the header or the music page. A skip arrow follows your fingers and
+lights up when the swipe counts; volume shows as a bar. Tabs with nothing to show are hidden.
+
+Bluetooth headphones get a short animation with their battery level when they connect.
+
 ## Requirements
 - A Mac with macOS 14 or later (built and tried on macOS 15; a notch is optional)
 - Xcode command line tools (Swift 5.9 or later)

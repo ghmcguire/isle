@@ -81,6 +81,7 @@ final class Services {
     let hub = HubDev()
     let timers = Timers()
     let agenda = Agenda()
+    let headphones = Headphones()
     private var powerSource: CFRunLoopSource?
     private var charging: Bool?
 
@@ -92,6 +93,7 @@ final class Services {
         discord.start()
         calls.start()
         timers.load()
+        headphones.start()
 
         DistributedNotificationCenter.default().addObserver(forName: .init("dev.gabemcg.isle.event"), object: nil, queue: .main) { note in
             let info = note.userInfo as? [String: String] ?? [:]

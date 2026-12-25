@@ -28,6 +28,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSUIElement</key><true/>
   <key>NSAppleEventsUsageDescription</key><string>Isle finds or closes your meeting tab.</string>
   <key>NSDownloadsFolderUsageDescription</key><string>Isle shows your recent downloads in the notch.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Isle shows the battery of headphones when they connect.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Isle connects to Home Assistant.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
