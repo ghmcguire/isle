@@ -202,9 +202,23 @@ struct IslandView: View {
             case .banner:
                 if let b = s.island.banner {
                     HStack(spacing: 10) {
-                        Image(systemName: b.icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(b.tint)
-                            .symbolEffect(.bounce, options: .nonRepeating, value: b)
-                            .frame(width: 26)
+                        // Read live: the cover often arrives a moment after the title.
+                        if let art = b.cover.flatMap(s.media.art(of:)) {
+                            Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
+                                .frame(width: 32, height: 32)
+                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .transition(.opacity)
+                        } else if let app = b.agent {
+                            AgentIcon(app: app, size: 30)
+                                .overlay(alignment: .bottomTrailing) {
+                                    if b.icon != "sparkles" { badge(b.icon, AgentStyle.color(app)) }
+                                }
+                                .frame(width: 32)
+                        } else {
+                            Image(systemName: b.icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(b.tint)
+                                .symbolEffect(.bounce, options: .nonRepeating, value: b)
+                                .frame(width: 32)
+                        }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(b.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                             if !b.detail.isEmpty { Text(b.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
@@ -231,8 +245,12 @@ struct IslandView: View {
         case .event: Image(systemName: "calendar").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
         case .task: LoopingIndicator(kind: .spinner, color: .systemBlue)
         case .agent:
-            if s.agents.waiting { Image(systemName: "hand.raised.fill").font(.system(size: 13)).foregroundStyle(.pink) }
-            else { LoopingIndicator(kind: .spinner, color: .systemPurple) }
+            if let a = s.agents.lead {
+                AgentIcon(app: a.app, size: size)
+                    .overlay(alignment: .bottomTrailing) {
+                        if a.state == "waiting" { badge("hand.raised.fill", AgentStyle.color(a.app)) }
+                    }
+            }
         }
     }
 
@@ -250,14 +268,31 @@ struct IslandView: View {
                 }
             }
         case .task: Text("\(s.taskCount)").font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(.blue)
-        case .agent: Text("\(s.agents.active.count)").font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(s.agents.waiting ? .pink : .purple)
+        case .agent:
+            if let a = s.agents.lead {
+                let color = AgentStyle.color(a.app)
+                if s.agents.active.count > 1 { Text("\(s.agents.active.count)").font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(color) }
+                else if a.state == "waiting" { Image(systemName: "hand.raised.fill").font(.system(size: 12)).foregroundStyle(color) }
+                else { LoopingIndicator(kind: .spinner, color: NSColor(color)).id(a.app) }
+            }
         }
+    }
+
+    /// A state mark tucked into an icon's corner.
+    private func badge(_ symbol: String, _ color: Color) -> some View {
+        Image(systemName: symbol).font(.system(size: 7, weight: .black)).foregroundStyle(.black)
+            .frame(width: 13, height: 13)
+            .background(Circle().fill(color))
+            .overlay(Circle().strokeBorder(.black, lineWidth: 1.5))
+            .offset(x: 4, y: 3)
     }
 
     /// Time left, for the activities that have an end.
     @ViewBuilder
     private func ring(_ l: Live) -> some View {
-        if l == .timer, let t = s.timers.active.first, let total = t.total {
+        if l == .agent, let a = s.agents.lead {
+            Capsule().strokeBorder(AgentStyle.color(a.app).opacity(0.8), lineWidth: 1.5)
+        } else if l == .timer, let t = s.timers.active.first, let total = t.total {
             Ring(shape: Capsule().inset(by: 1.5), end: t.end, total: total, color: .yellow)
         } else if l == .event, let e = s.agenda.soon {
             Ring(shape: Capsule().inset(by: 1.5), end: e.start, total: 600, color: .white)
@@ -274,7 +309,7 @@ struct IslandView: View {
         HStack(spacing: 6) {
             ForEach(s.bubbles, id: \.self) { l in
                 HStack(spacing: 2) {
-                    liveIcon(l, size: s.island.notch.height - 8)
+                    liveIcon(l, size: s.island.notch.height - (l == .agent ? 14 : 8))
                     if l == .timer || l == .event { liveValue(l) }
                 }
                 .frame(width: s.bubbleWidth(l), height: s.island.notch.height - 2)

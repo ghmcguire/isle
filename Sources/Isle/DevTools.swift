@@ -192,9 +192,13 @@ struct DevTab: View {
         HStack(alignment: .top, spacing: 10) {
             column("Tasks & agents", "sparkles", Color(0x9B5CF6), count: sessions.count + dev.running.count) {
                 ForEach(sessions) { a in
-                    row(a.state == "done" ? "checkmark" : a.state == "waiting" ? "hand.raised.fill" : "sparkles",
-                        a.state == "done" ? .green : a.state == "waiting" ? .orange : .purple, "\(a.name) · \(a.project)") {
-                        button("arrow.up.forward") { Services.shared.agents.open(a) }
+                    HStack(spacing: 6) {
+                        AgentIcon(app: a.app, size: 17)
+                        Text("\(a.name) · \(a.project)").font(.system(size: 11, weight: .medium)).lineLimit(1)
+                        Spacer(minLength: 2)
+                        Image(systemName: a.state == "done" ? "checkmark" : a.state == "waiting" ? "hand.raised.fill" : "ellipsis")
+                            .font(.system(size: 9, weight: .bold)).foregroundStyle(AgentStyle.color(a.app))
+                        button("arrow.up.forward") { Services.shared.agents.open(a) }.font(.system(size: 10)).foregroundStyle(.white.opacity(0.6))
                     }
                 }
                 ForEach(dev.running) { j in

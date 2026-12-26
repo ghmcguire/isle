@@ -24,6 +24,8 @@ struct Activity: Equatable {
     var detail: String = ""
     var tint: Color = .white
     var tab: Tab = .home
+    var cover: String?   // the media source whose album art stands in for the icon
+    var agent: String?   // likewise, an AI app's icon
 }
 
 @MainActor @Observable

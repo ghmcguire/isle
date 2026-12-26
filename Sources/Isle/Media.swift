@@ -69,6 +69,7 @@ final class Media {
     var artist: String { current.artist }
     var playing: Bool { current.playing }
     var art: NSImage? { current.art }
+    func art(of id: String) -> NSImage? { id == Self.localID ? local.art : remote[id]?.art }
     var tint: Color { Color(nsColor: current.tint) }
     var duration: Double { current.duration }
 
@@ -93,7 +94,7 @@ final class Media {
         remote[id] = t
         if changedArt, !path.isEmpty { loadRemoteArt(id, path) }
         if t.playing && !t.title.isEmpty && t.title != oldTitle {
-            Services.shared.island.flash(Activity(icon: "hifispeaker.fill", title: t.title, detail: "\(t.artist) · \(names[id]!)", tint: .white, tab: .music))
+            Services.shared.island.flash(Activity(icon: "hifispeaker.fill", title: t.title, detail: "\(t.artist) · \(names[id]!)", tint: .white, tab: .music, cover: id))
         }
     }
 
@@ -233,7 +234,7 @@ final class Media {
         if !fromBrowser, let b64 = j["art"] as? String {
             local.setArt(Data(base64Encoded: b64).flatMap(NSImage.init(data:)))
         }
-        if changed && local.playing { Services.shared.island.flash(Activity(icon: "music.note", title: local.title, detail: local.artist, tint: .white, tab: .music)) }
+        if changed && local.playing { Services.shared.island.flash(Activity(icon: "music.note", title: local.title, detail: local.artist, tint: .white, tab: .music, cover: Self.localID)) }
     }
 
     private func send(_ s: String) { try? input?.write(contentsOf: Data((s + "\n").utf8)) }
